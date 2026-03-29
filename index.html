@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>NEON STRIKE: THE RETURN</title>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; font-family: 'Segoe UI', sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; color: white; cursor: crosshair; }
+        #game-container { position: relative; width: 800px; height: 450px; border: 4px solid #333; background: #050505; box-shadow: 0 0 25px #ff0055; }
+        #overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.95); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; text-align: center; padding: 20px; }
+        #ui { position: absolute; top: 10px; width: 100%; display: flex; justify-content: space-around; z-index: 10; pointer-events: none; }
+        .menu-btn { background: transparent; border: 2px solid #0ff; color: #0ff; padding: 10px; cursor: pointer; margin: 5px; font-weight: bold; width: 220px; text-transform: uppercase; transition: 0.2s; }
+        .menu-btn:hover:not(:disabled) { background: #0ff; color: #000; box-shadow: 0 0 15px #0ff; }
+        .shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 500px; }
+        #ability-hud { position: absolute; bottom: 15px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
+        .ability-icon { width: 40px; height: 40px; border: 1px solid #444; background: rgba(0,0,0,0.5); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 8px; position: relative; opacity: 0.2; }
+        .unlocked { opacity: 1; border-color: #0ff; }
+        .cd-fill { position: absolute; bottom: 0; width: 100%; background: rgba(0,255,255,0.4); height: 0%; }
+        .hp-bar { width: 180px; height: 10px; border: 1px solid #444; background: #111; margin-top: 5px; }
+        .hp-fill { height: 100%; transition: width 0.1s; }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="overlay">
+            <h1 style="color:#ff0055; text-shadow: 0 0 15px #ff0055; margin:0;">NEON STRIKE</h1>
+            <p style="color:#ffd700">SESSION COINS: <span id="coin-display">0</span></p>
+
+            <div id="main-menu" style="display:flex; flex-direction:column;">
+                <button class="menu-btn" onclick="showSection('diff-menu')">ENTER ARENA</button>
+                <button class="menu-btn" onclick="showSection('shop-menu')">THE ARSENAL (SHOP)</button>
+                <button class="menu-btn" onclick="showSection('how-to-menu')">HOW TO PLAY</button>
+            </div>
+
+            <div id="diff-menu" style="display:none; flex-direction:column;">
+                <button class="menu-btn" style="border-color:#00ff88; color:#00ff88;" onclick="startGame(0.02, 300)">SCOUT (EASY) +300c</button>
+                <button class="menu-btn" onclick="startGame(0.09, 800)">SOLDIER (MID) +800c</button>
+                <button class="menu-btn" style="border-color:#ff007b; color:#ff007b;" onclick="startGame(0.55, 6000)">GOD MODE (INSANE) +6000c</button>
+                <button class="menu-btn" onclick="showSection('main-menu')">BACK</button>
+            </div>
+
+            <div id="shop-menu" style="display:none; flex-direction:column;">
+                <div class="shop-grid">
+                    <button class="menu-btn" id="wep-0" onclick="equipWep(0)">DAGGER (FREE)</button>
+                    <button class="menu-btn" id="wep-1" onclick="buyWep(1, 800)">ASSASSIN BLADES (800)</button>
+                    <button class="menu-btn" id="wep-2" onclick="buyWep(2, 2500)">Saber (2500)</button>
+                    <button class="menu-btn" id="wep-3" onclick="buyWep(3, 12000)">GOD-SLAYER (12k)</button>
+                    <button class="menu-btn" id="buy-q" onclick="buyAbil('Q', 1500)">Teleport (1500)</button>
+                    <button class="menu-btn" id="buy-e" onclick="buyAbil('E', 4000)">MEGA BLAST (4000)</button>
+                </div>
+                <button class="menu-btn" onclick="showSection('main-menu')" style="margin-top:10px;">BACK</button>
+            </div>
+
+            <div id="how-to-menu" style="display:none; flex-direction:column;">
+                <div style="background: rgba(0, 255, 255, 0.05); border: 1px solid #333; padding: 15px; text-align: left; max-width: 400px; font-size: 13px;">
+                    <p><b style="color:#0ff">DAGGER:</b> High melee damage, good for Scout Mode.</p>
+                    <p><b style="color:#ff0055">ASSASSIN BLADES:</b> Insane Speed + Thrown Projectiles (F).</p>
+                    <p><b style="color:#ff0055">WASD:</b> Move | <b style="color:#0ff">Q/E:</b> Abilities</p>
+                </div>
+                <button class="menu-btn" onclick="showSection('main-menu')" style="margin-top:10px;">BACK</button>
+            </div>
+        </div>
+
+        <div id="ui" style="display:none">
+            <div>P1 <span id="wep-display" style="color:#0ff; font-size:10px;"></span><div class="hp-bar"><div id="p1-hp" class="hp-fill" style="background:#0ff; width:100%;"></div></div></div>
+            <div id="ability-hud">
+                <div id="icon-q" class="ability-icon">Q<div id="cd-q" class="cd-fill"></div></div>
+                <div id="icon-e" class="ability-icon">E<div id="cd-e" class="cd-fill"></div></div>
+            </div>
+            <div>BOT<div class="hp-bar"><div id="p2-hp" class="hp-fill" style="background:#f0f; width:100%;"></div></div></div>
+        </div>
+        <canvas id="arena"></canvas>
+    </div>
+
+<script>
+const canvas = document.getElementById('arena');
+const ctx = canvas.getContext('2d');
+canvas.width = 800; canvas.height = 450;
+
+const weapons = [
+    { name: "Dagger", reach: 70, damage: 1.8, speed: 11, color: "#fff" }, // BUFFED FOR SCOUT
+    { name: "Assassin Blades", reach: 60, damage: 0.4, speed: 25, color: "#ff0055" }, // SPEED + THROW
+    { name: "Saber", reach: 100, damage: 1.6, speed: 9, color: "#0ff" },
+    { name: "God-Slayer", reach: 320, damage: 8.5, speed: 5, color: "#ffd700" }
+];
+
+let coins = 0; 
+let ownsW = [true, false, false, false];
+let ownsA = { Q: false, E: false };
+let curW = 0;
+
+let gameActive = false, reward = 0, cameraX = 0, diff = 0.05;
+const p = { x: 100, y: 350, hp: 100, vx: 0, vy: 0 };
+const b = { x: 1200, y: 350, hp: 100, vx: 0, vy: 0 };
+const cds = { Q: 0, E: 0 }, projectiles = [], keys = {}, mouse = { x: 0, y: 0 };
+
+window.onkeydown = (e) => {
+    keys[e.code] = true;
+    if(!gameActive) return;
+    // Only Assassin Blades throw
+    if(e.code === 'KeyF' && curW === 1) projectiles.push({ x: p.x + 15, y: p.y + 20, vx: p.vx >= 0 ? 18 : -18, life: 50 });
+    if(e.code === 'KeyQ' && ownsA.Q && cds.Q <= 0) { p.x = mouse.x + cameraX - 15; p.y = mouse.y - 25; cds.Q = 300; }
+    if(e.code === 'KeyE' && ownsA.E && cds.E <= 0) { 
+        if(Math.abs(p.x - b.x) < 300) { b.vx = (b.x > p.x ? 70 : -70); b.hp -= 45; }
+        cds.E = 600;
+    }
+};
+window.onkeyup = (e) => keys[e.code] = false;
+canvas.onmousemove = (e) => { const r = canvas.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; };
+
+function showSection(id) {
+    ['main-menu', 'diff-menu', 'shop-menu', 'how-to-menu'].forEach(s => document.getElementById(s).style.display = 'none');
+    document.getElementById(id).style.display = 'flex';
+    updateUI();
+}
+
+function buyWep(i, price) {
+    if(coins >= price && !ownsW[i]) { coins -= price; ownsW[i] = true; curW = i; updateUI(); }
+    else if(ownsW[i]) { curW = i; updateUI(); }
+}
+
+function buyAbil(k, price) {
+    if(coins >= price && !ownsA[k]) { coins -= price; ownsA[k] = true; updateUI(); }
+}
+
+function equipWep(i) { curW = i; updateUI(); }
+
+function updateUI() {
+    document.getElementById('coin-display').innerText = coins;
+    const prices = [0, 800, 2500, 12000];
+    ownsW.forEach((own, i) => {
+        const btn = document.getElementById(`wep-${i}`);
+        if(btn) btn.innerText = own ? (curW==i ? "EQUIPPED" : weapons[i].name) : weapons[i].name + " (" + prices[i] + ")";
+    });
+    if(ownsA.Q) document.getElementById('buy-q').innerText = "TELEPORT (OWNED)";
+    if(ownsA.E) document.getElementById('buy-e').innerText = "MEGA BLAST (OWNED)";
+    ['Q','E'].forEach(k => { if(ownsA[k]) document.getElementById(`icon-${k.toLowerCase()}`).classList.add('unlocked'); });
+}
+
+function startGame(d, r) {
+    diff = d; reward = r; p.hp = 100; b.hp = 100; p.x = 100; b.x = 1200;
+    document.getElementById('overlay').style.display = 'none';
+    document.getElementById('ui').style.display = 'flex';
+    document.getElementById('wep-display').innerText = weapons[curW].name;
+    gameActive = true; loop();
+}
+
+function loop() {
+    if(!gameActive) return;
+    let ms = weapons[curW].speed;
+    if (keys['KeyA']) p.vx = -ms; else if (keys['KeyD']) p.vx = ms; else p.vx *= 0.6;
+    if (keys['KeyW'] && p.y >= 350) p.vy = -20;
+
+    let dist = p.x - b.x;
+    b.vx = Math.abs(dist) > 70 ? Math.sign(dist) * (5 + diff * 15) : 0;
+    if(Math.abs(dist) < 70) p.hp -= 0.45;
+
+    if(keys['KeyF'] && Math.abs(dist) < weapons[curW].reach) {
+        b.hp -= weapons[curW].damage;
+        if(curW <= 1) p.x += Math.sign(b.x - p.x) * 10; // Both Dagger and Blades lunge
+    }
+
+    projectiles.forEach((proj, i) => {
+        proj.x += proj.vx; proj.life--;
+        if(Math.abs(proj.x - b.x) < 30) { b.hp -= 5; projectiles.splice(i, 1); }
+        if(proj.life <= 0) projectiles.splice(i, 1);
+    });
+
+    [p, b].forEach(e => {
+        e.vy += 0.8; e.x += e.vx; e.y += e.vy;
+        if(e.y > 350) { e.y = 350; e.vy = 0; }
+        e.x = Math.max(0, Math.min(1600 - 30, e.x));
+    });
+
+    Object.keys(cds).forEach(k => { if(cds[k] > 0) cds[k]--; });
+    cameraX = Math.max(0, Math.min(800, p.x - 400));
+    ctx.clearRect(0,0,800,450);
+
+    projectiles.forEach(proj => {
+        ctx.fillStyle = "#ff0055"; ctx.fillRect(proj.x - cameraX, proj.y, 15, 3);
+    });
+
+    if(Math.abs(p.vx) > 10) {
+        ctx.fillStyle = "rgba(0, 255, 255, 0.2)"; ctx.fillRect(p.x - cameraX - p.vx, p.y, 30, 50);
+    }
+    ctx.fillStyle = weapons[curW].color; ctx.fillRect(p.x - cameraX, p.y, 30, 50);
+    ctx.fillStyle = "#f0f"; ctx.fillRect(b.x - cameraX, b.y, 30, 50);
+
+    document.getElementById('p1-hp').style.width = p.hp + '%';
+    document.getElementById('p2-hp').style.width = b.hp + '%';
+    document.getElementById('cd-q').style.height = (cds.Q / 300 * 100) + '%';
+    document.getElementById('cd-e').style.height = (cds.E / 600 * 100) + '%';
+
+    if(p.hp <= 0 || b.hp <= 0) {
+        gameActive = false;
+        if(b.hp <= 0) {
+            coins += reward; alert("MISSION COMPLETE! +" + reward + "c");
+            document.getElementById('overlay').style.display = 'flex';
+            document.getElementById('ui').style.display = 'none';
+            updateUI();
+        } else { alert("CRITICAL DAMAGE. RETRY."); location.reload(); }
+    } else requestAnimationFrame(loop);
+}
+updateUI();
+</script>
+</body>
+</html>
